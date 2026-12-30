@@ -1,15 +1,17 @@
 # Китарен тунер / Guitar Tuner
 
-Лек офлайн тунер за китара, бас и укулеле с метроном и акорди — само 58 KB, без реклами, без акаунт и без интернет.
-Light offline guitar, bass and ukulele tuner with metronome and chords — only 58 KB, no ads, no account, no internet.
+Лек офлайн тунер за китара, бас и укулеле с метроном и акорди — само ~73 KB, без реклами, без акаунт и без интернет.
+Light offline guitar, bass and ukulele tuner with metronome and chords — only ~73 KB, no ads, no account, no internet.
 
 Автор / Author: **I-AM-THE-FUTURE**
 Лиценз / License: **GNU GPL-3.0-or-later** (виж [LICENSE](LICENSE))
 
 ## Функции / Features
 
-- 🎯 **Тунер / Tuner** — собствен YIN алгоритъм за разпознаване на тон от микрофона, голяма нота, игла −50..+50 цента, зелено „✓ В тон“, авто струна, референтни тонове за всяка струна, A4 калибрация 430–450 Hz.
-  Own YIN pitch detection from the microphone, big note display, −50..+50 cent needle, in-tune indicator, auto string, reference tones, A4 calibration 430–450 Hz.
+- 🎯 **Тунер / Tuner** — собствен YIN алгоритъм, визуален екран с графика на тона, мехурче с центове (+2/−15), глава на китара, рисувана в код, странични бутони за струните (D A E / G B E), AUTO/ръчен режим, референтни тонове, A4 калибрация 430–450 Hz.
+  Own YIN pitch detection, visual tuner screen with pitch graph, cents bubble, code-drawn guitar headstock, side string buttons, AUTO/manual mode, reference tones, A4 calibration.
+- 🆓 **Всичко безплатно / Everything free** — всички настройки, инструменти, игри и упражнения са отключени: без платен план, без реклами, без акаунт. Китара (вкл. 7 струни, Drop C, Open E/A), бас (вкл. 5 струни), укулеле, цигулка, мандолина, хроматичен; своя настройка; режим за лява ръка; упражнения за слух и треньор за смяна на акорди.
+  All tunings, instruments, games and exercises are unlocked: no paid plan, no ads, no account. Custom tuning creator, left-handed mode, ear training and chord-change trainer included.
 - 🎸 **Настройки / Tunings** — китара: Стандарт, Drop D, Половин тон надолу, DADGAD, Open G, Open D; бас; укулеле; хроматичен режим.
   Guitar: Standard, Drop D, Half-step down, DADGAD, Open G, Open D; bass; ukulele; chromatic mode.
 - 🥁 **Метроном / Metronome** — 30–240 BPM, tap tempo, размери 2/4, 3/4, 4/4, 6/8, акцент на първия удар, визуален флаш, таймер за упражнение.
@@ -29,7 +31,7 @@ Light offline guitar, bass and ukulele tuner with metronome and chords — only 
 3. При първо пускане разреши достъп до микрофона — нужен е само за тунера.
    On first launch, allow microphone access — it is needed only for the tuner.
 
-Изисквания / Requirements: Android 8.0+ (minSdk 26), targetSdk 35. Размер / Size: ~58 KB.
+Изисквания / Requirements: Android 8.0+ (minSdk 26), targetSdk 35. Размер / Size: ~73 KB.
 
 ## Сглобяване от код / Build from source
 
