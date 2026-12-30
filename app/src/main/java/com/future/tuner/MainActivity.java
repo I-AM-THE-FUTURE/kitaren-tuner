@@ -28,6 +28,8 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
+import android.view.MotionEvent;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
@@ -53,8 +55,16 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     // colors
-    static final int BG = 0xFF0B1220, CARD = 0xFF16213A, ACC = 0xFF22D3EE, TXT = 0xFFE8F2FF,
-            MUT = 0xFF9FB3CC, GREEN = 0xFF34D399, RED = 0xFFF87171, AMBER = 0xFFFBBF24;
+    static int BG = 0xFF0B0D10, CARD = 0xFF181C23, ACC = 0xFFD4A94E, TXT = 0xFFF2EAD8,
+            MUT = 0xFF9AA0A6, GREEN = 0xFF2ECC8F, RED = 0xFFF87171, AMBER = 0xFFE8A33D;
+    static int LAYER = 0xFF12151A, LINE = 0xFF262C36, BRASS = 0xFFC9A227, CREAM = 0xFFE8DCC0;
+    static String themeName = "black";
+    static void applyTheme(String t) {
+        themeName = t;
+        if (t.equals("cream")) { BG=0xFFE9DFC8; CARD=0xFFF4ECDA; LAYER=0xFFDFD2B4; LINE=0xFFC4B28A; TXT=0xFF2A2114; MUT=0xFF6E6046; }
+        else if (t.equals("brown")) { BG=0xFF1D130C; CARD=0xFF2E1F14; LAYER=0xFF261910; LINE=0xFF4A3420; TXT=0xFFF2E4CC; MUT=0xFFB89B78; }
+        else { BG=0xFF0B0D10; CARD=0xFF181C23; LAYER=0xFF12151A; LINE=0xFF262C36; TXT=0xFFF2EAD8; MUT=0xFF9AA0A6; }
+    }
     final Handler ui = new Handler(Looper.getMainLooper());
 
     TextView status, err, noteBig, centsTxt, hzTxt, targetTxt, a4Txt;
@@ -66,6 +76,10 @@ public class MainActivity extends Activity {
     int activeString = -1;
     final ArrayDeque<Double> trace = new ArrayDeque<>();
     boolean leftHanded = false, useCustom = false;
+    boolean adaptiveLoudness = true;
+    volatile int knobInput = Studio.KNOB_DEFAULT_INPUT, knobVolume = Studio.KNOB_DEFAULT_VOLUME, knobTone = Studio.KNOB_DEFAULT_TONE;
+    final List<EqView> eqViews = new ArrayList<>();
+    final int[] eqSliders = {Studio.EQ_DEFAULT,Studio.EQ_DEFAULT,Studio.EQ_DEFAULT,Studio.EQ_DEFAULT,Studio.EQ_DEFAULT};
     int[] customMidi = {40,45,50,55,59,64};
     TextView customTxt, exTxt, scoreTxt, trainerTxt;
     int exAnswer = -1, exScore = 0, exTotal = 0;
@@ -146,11 +160,19 @@ public class MainActivity extends Activity {
     boolean timerOn = false; long timerStart = 0, timerAccum = 0; TextView timerTxt; Button timerBtn;
 
     int dp(int v){ return (int)(v * getResources().getDisplayMetrics().density); }
+    GradientDrawable panelBg(int fill, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill); g.setCornerRadius(dp(10)); g.setStroke(1, stroke);
+        return g;
+    }
+    View separator() { View v = new View(this); v.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 1);
+        p.setMargins(0, dp(8), 0, dp(8)); v.setLayoutParams(p); return v; }
 
     Button btn(String text, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(text); b.setTextColor(TXT); b.setTextSize(15);
-        b.setBackgroundColor(CARD); b.setAllCaps(false);
+        b.setBackground(panelBg(CARD, LINE)); b.setAllCaps(false);
         b.setMinHeight(dp(52)); b.setMinimumHeight(dp(52));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(52), 1);
         p.setMargins(dp(3), dp(3), dp(3), dp(3));
@@ -170,12 +192,13 @@ public class MainActivity extends Activity {
         return r;
     }
     void styleToggle(Button b, boolean on) {
-        b.setBackgroundColor(on ? 0xFF155E75 : CARD);
-        b.setTextColor(on ? Color.WHITE : TXT);
+        b.setBackground(panelBg(on ? 0xFF3A2E14 : CARD, on ? BRASS : LINE));
+        b.setTextColor(on ? AMBER : TXT);
     }
 
     @Override protected void onCreate(Bundle s) {
         super.onCreate(s);
+        applyTheme(getSharedPreferences("tuner", MODE_PRIVATE).getString("theme", "black"));
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackgroundColor(BG);
@@ -193,6 +216,21 @@ public class MainActivity extends Activity {
         shell.addView(scroll);
         setContentView(shell);
 
+        // Studio header: compact title, pilot jewel, thin brass line, grille strip
+        LinearLayout hdr = row(); root.addView(hdr);
+        PilotView pilot = new PilotView();
+        pilot.setLayoutParams(new LinearLayout.LayoutParams(dp(26), dp(26)));
+        hdr.addView(pilot);
+        TextView title = tv("Китарен тунер", 24, ACC); title.setTypeface(android.graphics.Typeface.create("cursive", android.graphics.Typeface.BOLD)); title.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, dp(34), 1)); hdr.addView(title);
+        TextView ver = tv("СТУДИО 2.0", 12, ACC); ver.setLayoutParams(new LinearLayout.LayoutParams(dp(96), dp(34)));
+        hdr.addView(ver);
+        View brassLine = new View(this); brassLine.setBackgroundColor(BRASS);
+        brassLine.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(2))); root.addView(brassLine);
+        GrilleView grille = new GrilleView();
+        grille.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(26))); root.addView(grille);
+        StitchView stitch = new StitchView();
+        stitch.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(14))); root.addView(stitch);
         status = tv("Готово", 13, MUT); root.addView(status);
         err = tv("", 13, RED); root.addView(err);
 
@@ -203,7 +241,7 @@ public class MainActivity extends Activity {
         buildSettings(root);
 
         LinearLayout tabs = row();
-        tabs.setBackgroundColor(0xFF0E1830);
+        tabs.setBackgroundColor(LAYER);
         tabs.setPadding(dp(4), dp(4), dp(4), dp(6));
         shell.addView(tabs);
         String[] tabNames = {"🥁\nМетроном", "🎼\nАкорди", "🎯\nТунер", "🎮\nИгри", "⚙\nНастройки"};
@@ -237,8 +275,8 @@ public class MainActivity extends Activity {
         int[] tabOrder = {1, 2, 0, 3, 4};
         for (int i = 0; i < tabBtns.size() && i < tabOrder.length; i++) {
             boolean on = tabOrder[i] == idx;
-            tabBtns.get(i).setBackgroundColor(on ? 0xFF65A30D : 0xFF0E1830);
-            tabBtns.get(i).setTextColor(on ? Color.WHITE : MUT);
+            tabBtns.get(i).setBackground(panelBg(on ? 0xFF123528 : LAYER, on ? GREEN : LINE));
+            tabBtns.get(i).setTextColor(on ? GREEN : MUT);
         }
     }
 
@@ -257,7 +295,7 @@ public class MainActivity extends Activity {
             applyPreset();
             setStatus("Настройка: " + ps[presetIdx].name);
         });
-        tuningBtn.setTextSize(17);
+        tuningBtn.setTextSize(17); tuningBtn.setBackground(panelBg(LAYER, BRASS)); tuningBtn.setTextColor(ACC);
         top.addView(tuningBtn);
         autoBtn = btn("AUTO ●", v -> {
             autoMode = !autoMode;
@@ -298,14 +336,53 @@ public class MainActivity extends Activity {
         rightCol.setLayoutParams(new LinearLayout.LayoutParams(dp(72), -2));
         headRow.addView(rightCol);
         tunerSec.addView(tv("Цъкни струна отстрани за референтен тон. AUTO хваща най-близката.", 12, MUT));
+        tunerSec.addView(separator());
+        // Brass control panel (inspired by amp panels, own drawing): ВХОД / СИЛА / ТОН
+        LinearLayout brass = row();
+        GradientDrawable brassBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFF8A6D1F, 0xFFD9B45B, 0xFFB08D2E});
+        brassBg.setCornerRadius(dp(12)); brassBg.setStroke(1, 0xFF6E5514);
+        brass.setBackground(brassBg); brass.setPadding(dp(8), dp(8), dp(8), dp(8));
+        tunerSec.addView(brass);
+        LinearLayout jackCol = new LinearLayout(this); jackCol.setOrientation(LinearLayout.VERTICAL);
+        jackCol.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 0.7f));
+        JackView jack = new JackView();
+        jack.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(76)));
+        jack.setOnClickListener(v -> {
+            if (recording) { stopMic(); setStatus("Входът е изключен (микрофон пауза)"); }
+            else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                startMic(); setStatus("Входът е включен — слушам");
+            } else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7);
+            jack.invalidate();
+        });
+        jackCol.addView(jack);
+        jackCol.addView(tv("INPUT", 12, 0xFF2A1F08));
+        brass.addView(jackCol);
+        String[] knobNames = {"ВХОД", "СИЛА", "ТОН"};
+        int[] knobDefs = {Studio.KNOB_DEFAULT_INPUT, Studio.KNOB_DEFAULT_VOLUME, Studio.KNOB_DEFAULT_TONE};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            KnobView knob = new KnobView(knobDefs[i], v -> {
+                if (idx == 0) { knobInput = v; setStatus("ВХОД " + v + " — чувствителност на микрофона"); }
+                else if (idx == 1) { knobVolume = v; setStatus("СИЛА " + v + " — сила на референтния тон"); }
+                else { knobTone = v; setStatus("ТОН " + v + " — яркост на референтния тон"); }
+            });
+            knob.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(76)));
+            col.addView(knob);
+            TextView lab = tv(knobNames[i], 13, 0xFF2A1F08); col.addView(lab);
+            brass.addView(col);
+        }
+        tunerSec.addView(tv("Копчетата: влачи нагоре/надолу · двоен клик = базова стойност", 12, MUT));
         refreshAuto();
     }
 
     void refreshAuto() {
         if (autoBtn == null) return;
         autoBtn.setText(autoMode ? "AUTO ●" : "AUTO ○");
-        autoBtn.setBackgroundColor(autoMode ? 0xFF65A30D : CARD);
-        autoBtn.setTextColor(autoMode ? Color.WHITE : MUT);
+        autoBtn.setBackground(panelBg(autoMode ? 0xFF123528 : CARD, autoMode ? GREEN : LINE));
+        autoBtn.setTextColor(autoMode ? GREEN : MUT);
     }
 
     void updateA4() { a4Txt.setText(String.format(Locale.US, "A4 = %.0f Hz", a4)); }
@@ -367,8 +444,8 @@ public class MainActivity extends Activity {
             Button b = stringBtns.get(i);
             if (b == null) continue;
             boolean on = i == active;
-            b.setBackgroundColor(on ? Color.WHITE : CARD);
-            b.setTextColor(on ? 0xFF111827 : TXT);
+            b.setBackground(panelBg(on ? CREAM : CARD, on ? BRASS : LINE));
+            b.setTextColor(on ? 0xFF1A1408 : TXT);
         }
     }
 
@@ -495,7 +572,57 @@ public class MainActivity extends Activity {
             customMidi = new int[]{40,45,50,55,59,64}; drawCustom();
         }));
         drawCustom();
-        setSec.addView(tv("Език: български · Версия 1.1 · GPL-3.0 отворен код", 13, MUT));
+        setSec.addView(separator());
+        setSec.addView(tv("Цвят на корпуса", 18, TXT));
+        LinearLayout themes = row(); setSec.addView(themes);
+        String[][] th = {{"⬛ Черно","black"},{"⬜ Крем","cream"},{"🟫 Кафяво","brown"}};
+        for (String[] t : th) {
+            Button b = btn(t[0], v -> {
+                getSharedPreferences("tuner", MODE_PRIVATE).edit().putString("theme", t[1]).apply();
+                applyTheme(t[1]); recreate();
+            });
+            styleToggle(b, themeName.equals(t[1]));
+            themes.addView(b);
+        }
+        LinearLayout adRow = row(); setSec.addView(adRow);
+        ToggleView adToggle = new ToggleView(adaptiveLoudness, on -> {
+            adaptiveLoudness = on == 1;
+            setStatus("Адаптивна сила: " + (adaptiveLoudness ? "ВКЛ" : "ИЗКЛ"));
+        });
+        adToggle.setLayoutParams(new LinearLayout.LayoutParams(dp(84), dp(52)));
+        adRow.addView(adToggle);
+        TextView adLab = tv("Адаптивна сила на тона", 15, TXT);
+        adLab.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1));
+        adRow.addView(adLab);
+        setSec.addView(separator());
+        setSec.addView(tv("Еквалайзер на тона", 18, TXT));
+        setSec.addView(tv("Златните плъзгачи оформят референтния тон и метронома.", 13, MUT));
+        LinearLayout eqRow = row();
+        eqRow.setBackground(panelBg(LAYER, LINE)); eqRow.setPadding(dp(8), dp(8), dp(8), dp(8));
+        setSec.addView(eqRow);
+        for (int i = 0; i < 5; i++) {
+            final int idx = i;
+            LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            EqView eq = new EqView(eqSliders[i], v -> {
+                eqSliders[idx] = v;
+                setStatus("EQ " + Studio.EQ_FREQS[idx] + " Hz = " + v);
+            });
+            eq.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(170))); eqViews.add(eq);
+            col.addView(eq);
+            String fl = Studio.EQ_FREQS[i] >= 1000
+                    ? String.format(Locale.US, "%.2g kHz", Studio.EQ_FREQS[i] / 1000.0)
+                    : Studio.EQ_FREQS[i] + " Hz";
+            col.addView(tv(fl, 12, MUT));
+            eqRow.addView(col);
+        }
+        LinearLayout eqBtns = row(); setSec.addView(eqBtns);
+        eqBtns.addView(btn("⟲ EQ равно", v -> {
+            for (int i = 0; i < 5; i++) { eqSliders[i] = Studio.EQ_DEFAULT; eqViews.get(i).value = Studio.EQ_DEFAULT; eqViews.get(i).invalidate(); }
+            setStatus("Еквалайзерът е изравнен");
+        }));
+        eqBtns.addView(btn("♪ Пробвай тон", v -> playTone(Pitch.hzOfMidi(69, a4))));
+        setSec.addView(tv("Език: български · Версия 2.0 Студио · GPL-3.0 отворен код", 13, MUT));
     }
     void drawCustom() {
         StringBuilder sb = new StringBuilder();
@@ -512,7 +639,7 @@ public class MainActivity extends Activity {
         metroSec.setOrientation(LinearLayout.VERTICAL);
         root.addView(metroSec);
         flash = new View(this);
-        flash.setBackgroundColor(CARD);
+        flash.setBackground(panelBg(CARD, LINE));
         flash.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(70)));
         metroSec.addView(flash);
         beatTxt = tv("● ○ ○ ○", 28, ACC); metroSec.addView(beatTxt);
@@ -587,7 +714,7 @@ public class MainActivity extends Activity {
                         flash.setBackgroundColor(b == 0 ? GREEN : ACC);
                         beatTxt.setTextColor(b == 0 ? GREEN : ACC);
                         drawBeats();
-                        ui.postDelayed(() -> flash.setBackgroundColor(CARD), 110);
+                        ui.postDelayed(() -> flash.setBackground(panelBg(CARD, LINE)), 110);
                     });
                     long intervalNs = (long) (60_000_000_000.0 / bpm);
                     long end = System.nanoTime() + intervalNs;
@@ -607,7 +734,7 @@ public class MainActivity extends Activity {
     void stopMetro() {
         metroOn = false;
         if (metroThread != null) metroThread.interrupt();
-        flash.setBackgroundColor(CARD);
+        flash.setBackground(panelBg(CARD, LINE));
         setStatus("Метрономът е спрян");
     }
     void toggleTimer() {
@@ -711,10 +838,12 @@ public class MainActivity extends Activity {
                     for (int i = start; i < total; i++) {
                         double t = (double) (i - start) / sr;
                         double env = Math.exp(-2.2 * t);
+                        double bright = Studio.toneBrightness(knobTone);
                         double v = Math.sin(2 * Math.PI * freqs[k] * t)
-                                + 0.4 * Math.sin(4 * Math.PI * freqs[k] * t)
-                                + 0.15 * Math.sin(6 * Math.PI * freqs[k] * t);
-                        double mixed = buf[i] / 32768.0 + v * env * 0.35;
+                                + (0.08 + 0.55 * bright) * Math.sin(4 * Math.PI * freqs[k] * t)
+                                + (0.02 + 0.30 * bright * bright) * Math.sin(6 * Math.PI * freqs[k] * t);
+                        double gain = Studio.toneGain(freqs[k], knobVolume, eqSliders) * (adaptiveLoudness ? 1.6 / Math.sqrt(freqs.length) : 1.0);
+                        double mixed = buf[i] / 32768.0 + v * env * 0.35 * gain;
                         buf[i] = (short) (Math.max(-1, Math.min(1, mixed)) * 32767);
                     }
                 }
@@ -743,7 +872,7 @@ public class MainActivity extends Activity {
             double freq = accent ? 1568 : 1046;
             for (int i = 0; i < total; i++) {
                 double t = (double) i / sr;
-                buf[i] = (short) (Math.sin(2 * Math.PI * freq * t) * Math.exp(-60 * t) * 26000);
+                buf[i] = (short) (Math.sin(2 * Math.PI * freq * t) * Math.exp(-60 * t) * 26000 * Math.min(1.2, Studio.toneGain(freq, knobVolume, eqSliders)));
             }
             AudioTrack track = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder()
@@ -807,7 +936,7 @@ public class MainActivity extends Activity {
                     if (!recording || read < raw.length) break;
                     if (System.currentTimeMillis() < ignoreUntil) continue;
                     for (int i = 0; i < raw.length; i++) x[i] = raw[i] / 32768f;
-                    double hz = Pitch.yin(x, sr, 55, 1400);
+                    double hz = Pitch.yin(x, sr, 55, 1400, Studio.noiseGate(knobInput));
                     if (hz > 0) {
                         hist[histPos] = hz; histPos = (histPos + 1) % hist.length;
                         if (histCount < hist.length) histCount++;
@@ -917,7 +1046,7 @@ public class MainActivity extends Activity {
         PitchGraphView() { super(MainActivity.this); }
         int bubbleColor() {
             switch (Pitch.bubbleState(cents, active)) {
-                case 1: return 0xFF84CC16;
+                case 1: return GREEN;
                 case 2: return AMBER;
                 case 3: return RED;
                 default: return MUT;
@@ -928,10 +1057,10 @@ public class MainActivity extends Activity {
             float left = dp(18), right = w - dp(18), top = dp(46), bottom = h - dp(34);
             float cx = w / 2f;
             // panel
-            p.setStyle(Paint.Style.FILL); p.setColor(0xFF0E1830);
+            p.setStyle(Paint.Style.FILL); p.setColor(LAYER);
             c.drawRoundRect(new RectF(0, 0, w, h), dp(14), dp(14), p);
             // grid
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(0xFF24365E);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(LINE);
             for (int i = 0; i <= 10; i++) {
                 float x = left + (right - left) * i / 10f;
                 c.drawLine(x, top, x, bottom, p);
@@ -941,7 +1070,7 @@ public class MainActivity extends Activity {
                 c.drawLine(left, y, right, y, p);
             }
             // green side bars
-            p.setStyle(Paint.Style.FILL); p.setColor(0xFF84CC16);
+            p.setStyle(Paint.Style.FILL); p.setColor(GREEN);
             c.drawRect(left - dp(8), top + dp(18), left - dp(2), bottom - dp(18), p);
             c.drawRect(right + dp(2), top + dp(18), right + dp(8), bottom - dp(18), p);
             // flat / sharp
@@ -953,7 +1082,7 @@ public class MainActivity extends Activity {
             c.drawLine(cx, top, cx, bottom, p);
             // trace
             if (trace.size() > 1) {
-                p.setStrokeWidth(dp(3)); p.setColor(0xFFFDE68A);
+                p.setStrokeWidth(dp(3)); p.setColor(ACC);
                 Path path = new Path();
                 int i = 0;
                 for (double v : trace) {
@@ -1010,12 +1139,12 @@ public class MainActivity extends Activity {
             head.quadTo(cx + headW * 0.5f, topY, cx + headW * 0.5f, topY + dp(46));
             head.lineTo(cx + headW * 0.34f, nutY);
             head.close();
-            p.setStyle(Paint.Style.FILL); p.setColor(0xFF8B4A2B);
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF241A12);
             c.drawPath(head, p);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(0xFF5C2E17);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(CREAM);
             c.drawPath(head, p);
             // wood grain
-            p.setStrokeWidth(1); p.setColor(0xFF6E3A20);
+            p.setStrokeWidth(1); p.setColor(0xFF3A2A1A);
             for (int i = -2; i <= 2; i++)
                 c.drawLine(cx + i * dp(18), topY + dp(16), cx + i * dp(13), nutY - dp(8), p);
             // fretboard below nut
@@ -1048,7 +1177,7 @@ public class MainActivity extends Activity {
                 boolean on = i == active;
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(on ? dp(4) : dp(2));
-                p.setColor(on ? 0xFF84CC16 : 0xFFD8DEE9);
+                p.setColor(on ? GREEN : 0xFFD8CDB2);
                 c.drawLine(pegX[i], pegY[i], nutX[i], nutY, p);
                 c.drawLine(nutX[i], nutY, nutX[i], h, p);
             }
@@ -1056,7 +1185,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < n; i++) {
                 boolean on = i == active;
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(on ? 0xFF84CC16 : 0xFFC7CEDA);
+                p.setColor(on ? GREEN : BRASS);
                 c.drawCircle(pegX[i], pegY[i], dp(on ? 13 : 11), p);
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(0xFF5B6472);
                 c.drawCircle(pegX[i], pegY[i], dp(on ? 13 : 11), p);
@@ -1066,7 +1195,7 @@ public class MainActivity extends Activity {
             // active note pin at nut
             if (active >= 0 && active < n) {
                 float px = nutX[active], py = nutY + dp(26);
-                p.setStyle(Paint.Style.FILL); p.setColor(0xFF84CC16);
+                p.setStyle(Paint.Style.FILL); p.setColor(GREEN);
                 c.drawCircle(px, py, dp(17), p);
                 Path tail = new Path();
                 tail.moveTo(px - dp(7), py - dp(12));
@@ -1080,6 +1209,181 @@ public class MainActivity extends Activity {
                 c.drawText(Pitch.noteName(strings[active]).replaceAll("[0-9]", ""), px, py + dp(6), p);
                 p.setFakeBoldText(false);
             }
+        }
+    }
+
+
+    interface ValueListener { void onValue(int v); }
+
+    /** Pilot jewel light. */
+    class PilotView extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        PilotView() { super(MainActivity.this); }
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth()/2f, cy = getHeight()/2f;
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF3A2E14);
+            c.drawCircle(cx, cy, dp(11), p);
+            p.setColor(0xFFD92323); c.drawCircle(cx, cy, dp(7), p);
+            p.setColor(0xFFFFB3A7); c.drawCircle(cx-dp(2), cy-dp(2), dp(2), p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(BRASS);
+            c.drawCircle(cx, cy, dp(11), p);
+        }
+    }
+    /** Grille-cloth texture strip, drawn in code. */
+    class GrilleView extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        GrilleView() { super(MainActivity.this); }
+        @Override protected void onDraw(Canvas c) {
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF17130E);
+            c.drawRect(0, 0, getWidth(), getHeight(), p);
+            p.setStrokeWidth(1);
+            for (int x = 0; x < getWidth(); x += dp(5)) {
+                p.setColor((x / dp(5)) % 2 == 0 ? 0xFF2E2618 : 0xFF211B11);
+                c.drawLine(x, 0, x + dp(6), getHeight(), p);
+            }
+            p.setColor(CREAM); c.drawRect(0, getHeight()-dp(2), getWidth(), getHeight(), p);
+        }
+    }
+    /** Round gold knob: drag vertically, double-tap resets. */
+    class KnobView extends View {
+        int value; final int defValue; final ValueListener listener;
+        float downY; int downValue; long lastTap = 0;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        KnobView(int def, ValueListener l) { super(MainActivity.this); value = def; defValue = def; listener = l; }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getAction()) {
+                case MotionEvent.ACTION_DOWN: {
+                    long now = System.currentTimeMillis();
+                    if (now - lastTap < 350) { value = defValue; listener.onValue(value); invalidate(); }
+                    lastTap = now; downY = e.getY(); downValue = value;
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE:
+                    value = Studio.knobFromDrag(downValue, e.getY() - downY, getResources().getDisplayMetrics().density);
+                    listener.onValue(value); invalidate(); return true;
+                default: return true;
+            }
+        }
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth()/2f, cy = getHeight()/2f - dp(6), r = dp(27);
+            // tick arc
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2));
+            for (int i = 0; i <= 10; i++) {
+                double a = Math.toRadians(-135 + i * 27 - 90);
+                p.setColor(i * 10 <= value ? 0xFF2A1F08 : 0xFF7A621F);
+                c.drawLine(cx + (float)Math.cos(a)*(r+dp(4)), cy + (float)Math.sin(a)*(r+dp(4)),
+                           cx + (float)Math.cos(a)*(r+dp(9)), cy + (float)Math.sin(a)*(r+dp(9)), p);
+            }
+            // numbered scale 0..10
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF2A1F08);
+            p.setTextSize(dp(9)); p.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i <= 10; i += 2) {
+                double a2 = Math.toRadians(-135 + i * 27 - 90);
+                c.drawText(String.valueOf(i), cx + (float)Math.cos(a2)*(r+dp(16)), cy + (float)Math.sin(a2)*(r+dp(16)) + dp(3), p);
+            }
+            p.setColor(0xFF1C1C1E);
+            c.drawCircle(cx, cy, r, p);
+            // knurling
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(0xFF8A6D1F);
+            for (int i = 0; i < 36; i++) {
+                double a2 = Math.toRadians(i * 10);
+                c.drawLine(cx + (float)Math.cos(a2)*(r-dp(6)), cy + (float)Math.sin(a2)*(r-dp(6)),
+                           cx + (float)Math.cos(a2)*r, cy + (float)Math.sin(a2)*r, p);
+            }
+            p.setColor(0xFFD9B45B); c.drawCircle(cx, cy, r - dp(7), p);
+            p.setColor(0xFFB08D2E); c.drawCircle(cx, cy, r - dp(13), p);
+            double a = Math.toRadians(Studio.knobAngle(value) - 90);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(3)); p.setColor(0xFF1A1408);
+            c.drawLine(cx, cy, cx + (float)Math.cos(a)*(r-dp(9)), cy + (float)Math.sin(a)*(r-dp(9)), p);
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF2A1F08);
+            p.setTextSize(dp(13)); p.setTextAlign(Paint.Align.CENTER); p.setFakeBoldText(true);
+            c.drawText(String.valueOf(value), cx, getHeight() - dp(2), p);
+            p.setFakeBoldText(false);
+        }
+    }
+    /** Gold vertical EQ slider. */
+    class EqView extends View {
+        int value; final ValueListener listener;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        EqView(int def, ValueListener l) { super(MainActivity.this); value = def; listener = l; }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (e.getAction() == MotionEvent.ACTION_DOWN || e.getAction() == MotionEvent.ACTION_MOVE) {
+                value = Studio.eqFromY(e.getY(), dp(14), getHeight() - dp(22));
+                listener.onValue(value); invalidate(); return true;
+            }
+            return true;
+        }
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth()/2f, top = dp(14), bottom = getHeight() - dp(22);
+            float y = bottom - (bottom - top) * value / 100f;
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(0xFF3A414D);
+            c.drawLine(cx, top, cx, bottom, p);
+            p.setStrokeWidth(dp(3)); p.setColor(BRASS);
+            c.drawLine(cx, y, cx, bottom, p);
+            p.setStyle(Paint.Style.FILL); p.setColor(CREAM);
+            c.drawRoundRect(new RectF(cx-dp(15), y-dp(5), cx+dp(15), y+dp(5)), dp(3), dp(3), p);
+            p.setColor(MUT); p.setTextSize(dp(12)); p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(String.valueOf(value), cx, getHeight() - dp(4), p);
+        }
+    }
+
+
+    /** Stitched leather divider. */
+    class StitchView extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        StitchView() { super(MainActivity.this); }
+        @Override protected void onDraw(Canvas c) {
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF241A12);
+            c.drawRect(0, dp(2), getWidth(), getHeight()-dp(2), p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(CREAM);
+            p.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(7), dp(5)}, 0));
+            c.drawLine(dp(6), getHeight()/2f, getWidth()-dp(6), getHeight()/2f, p);
+            p.setPathEffect(null);
+            // brass rivets
+            p.setStyle(Paint.Style.FILL); p.setColor(BRASS);
+            c.drawCircle(dp(10), getHeight()/2f, dp(3), p);
+            c.drawCircle(getWidth()-dp(10), getHeight()/2f, dp(3), p);
+        }
+    }
+    /** Metal toggle switch. */
+    class ToggleView extends View {
+        boolean on; final ValueListener listener;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ToggleView(boolean def, ValueListener l) { super(MainActivity.this); on = def; listener = l; }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                on = !on; listener.onValue(on ? 1 : 0); invalidate(); return true;
+            }
+            return true;
+        }
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth()/2f, cy = getHeight()/2f;
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF111214);
+            c.drawRoundRect(new RectF(cx-dp(30), cy-dp(15), cx+dp(30), cy+dp(15)), dp(15), dp(15), p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(BRASS);
+            c.drawRoundRect(new RectF(cx-dp(30), cy-dp(15), cx+dp(30), cy+dp(15)), dp(15), dp(15), p);
+            p.setStyle(Paint.Style.FILL); p.setColor(on ? GREEN : 0xFF6B7280);
+            c.drawCircle(cx + (on ? dp(15) : -dp(15)), cy, dp(12), p);
+            p.setColor(0xFF111214); p.setTextSize(dp(10)); p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(on ? "I" : "O", cx + (on ? dp(15) : -dp(15)), cy + dp(4), p);
+        }
+    }
+    /** Input jack ring; tap toggles microphone input. */
+    class JackView extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        JackView() { super(MainActivity.this); }
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth()/2f, cy = getHeight()/2f - dp(6);
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF111214);
+            c.drawCircle(cx, cy, dp(24), p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(3)); p.setColor(0xFFD9D9D9);
+            c.drawCircle(cx, cy, dp(20), p);
+            p.setStrokeWidth(dp(2)); p.setColor(BRASS);
+            c.drawCircle(cx, cy, dp(14), p);
+            p.setStyle(Paint.Style.FILL); p.setColor(recording ? GREEN : 0xFF374151);
+            c.drawCircle(cx, cy, dp(7), p);
+            p.setColor(0xFF2A1F08); p.setTextSize(dp(11)); p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(recording ? "ON" : "OFF", cx, getHeight() - dp(2), p);
         }
     }
 
