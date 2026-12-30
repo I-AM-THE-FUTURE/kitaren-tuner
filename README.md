@@ -80,3 +80,7 @@ Copyright (C) 2026 I-AM-THE-FUTURE
 
 Това приложение е свободен софтуер: можеш да го разпространяваш и/или променяш при условията на GNU General Public License, версия 3 или по-нова, публикувана от Free Software Foundation. Пълният текст е във файла [LICENSE](LICENSE). Приложението се разпространява БЕЗ НИКАКВА ГАРАНЦИЯ.
 This app is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE) for the full text. This app comes with ABSOLUTELY NO WARRANTY.
+
+
+## Други приложения / More apps
+Всички приложения на едно място: [Каталог / Catalogue](https://github.com/I-AM-THE-FUTURE) · [CyberBrowser](https://github.com/I-AM-THE-FUTURE/cyberbrowser) · [Облак / Oblak](https://github.com/I-AM-THE-FUTURE/oblak) · [Шах Wi-Fi / Chess WiFi](https://github.com/I-AM-THE-FUTURE/chess-wifi) · [Измери AR / Izmeri AR](https://github.com/I-AM-THE-FUTURE/izmeri-ar)
