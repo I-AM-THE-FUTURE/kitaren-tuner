@@ -1,4 +1,4 @@
-# Китарен тунер / Guitar Tuner
+# <img src="icon.png" alt="Guitar Tuner icon" width="72"> Китарен тунер / Guitar Tuner
 
 Лек офлайн тунер за китара, бас и укулеле с метроном и акорди — ~161 KB, без реклами, без акаунт и без интернет.
 Light offline guitar, bass and ukulele tuner with metronome and chords — ~161 KB, no ads, no account, no internet.
