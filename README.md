@@ -1,10 +1,17 @@
 # Китарен тунер / Guitar Tuner
 
-Лек офлайн тунер за китара, бас и укулеле с метроном и акорди — само ~73 KB, без реклами, без акаунт и без интернет.
-Light offline guitar, bass and ukulele tuner with metronome and chords — only ~73 KB, no ads, no account, no internet.
+Лек офлайн тунер за китара, бас и укулеле с метроном и акорди — само ~89 KB, без реклами, без акаунт и без интернет.
+Light offline guitar, bass and ukulele tuner with metronome and chords — only ~89 KB, no ads, no account, no internet.
 
 Автор / Author: **I-AM-THE-FUTURE**
 Лиценз / License: **GNU GPL-3.0-or-later** (виж [LICENSE](LICENSE))
+
+## Ново във версия 2.0 Студио / New in 2.0 Studio
+
+- 🎛️ Студиен дизайн: графитни слоеве, месингов панел с работещи копчета ВХОД/СИЛА/ТОН (скала 0–10), входен жак, червена пилотна лампа, решетъчен плат с крем кант, шевове и месингови нитове, гриф на китара в центъра.
+  Studio design: layered graphite, brass panel with working INPUT/VOLUME/TONE knobs (0–10 scale), input jack, red pilot light, grille cloth with cream piping, stitching and brass rivets, guitar neck/headstock in the centre.
+- 🎨 Теми Черно/Крем/Кафяво, златен еквалайзер (160 Hz–6.25 kHz), адаптивна сила на тона, метален превключвател.
+  Black/Cream/Brown themes, gold EQ sliders (160 Hz–6.25 kHz), adaptive loudness, metal toggle switch.
 
 ## Функции / Features
 
@@ -31,7 +38,7 @@ Light offline guitar, bass and ukulele tuner with metronome and chords — only 
 3. При първо пускане разреши достъп до микрофона — нужен е само за тунера.
    On first launch, allow microphone access — it is needed only for the tuner.
 
-Изисквания / Requirements: Android 8.0+ (minSdk 26), targetSdk 35. Размер / Size: ~73 KB.
+Изисквания / Requirements: Android 8.0+ (minSdk 26), targetSdk 35. Размер / Size: ~89 KB.
 
 ## Сглобяване от код / Build from source
 
