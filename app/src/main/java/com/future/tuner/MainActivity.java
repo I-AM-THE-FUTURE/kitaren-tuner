@@ -26,6 +26,8 @@ import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
@@ -43,7 +45,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Random;
 import java.util.List;
 import java.util.Locale;
 
@@ -54,8 +58,19 @@ public class MainActivity extends Activity {
     final Handler ui = new Handler(Looper.getMainLooper());
 
     TextView status, err, noteBig, centsTxt, hzTxt, targetTxt, a4Txt;
-    MeterView meter;
-    LinearLayout tunerSec, metroSec, chordSec, presetRow, stringRow;
+    PitchGraphView graph;
+    HeadstockView headstock;
+    LinearLayout tunerSec, metroSec, chordSec, exSec, setSec, presetRow, leftCol, rightCol, headRow;
+    Button tuningBtn, autoBtn, micBtn, hapBtn;
+    boolean autoMode = true;
+    int activeString = -1;
+    final ArrayDeque<Double> trace = new ArrayDeque<>();
+    boolean leftHanded = false, useCustom = false;
+    int[] customMidi = {40,45,50,55,59,64};
+    TextView customTxt, exTxt, scoreTxt, trainerTxt;
+    int exAnswer = -1, exScore = 0, exTotal = 0;
+    boolean trainerOn = false;
+    final Random rnd = new Random();
     final List<Button> tabBtns = new ArrayList<>();
     final List<Button> modeBtns = new ArrayList<>();
     final List<Button> presetBtns = new ArrayList<>();
@@ -79,10 +94,18 @@ public class MainActivity extends Activity {
     static Preset[] presetsFor(String mode) {
         if (mode.equals("bass")) return new Preset[]{
             new Preset("Стандарт", new int[]{28,33,38,43}),
-            new Preset("Drop D", new int[]{26,33,38,43})};
+            new Preset("Drop D", new int[]{26,33,38,43}),
+            new Preset("5 струни", new int[]{23,28,33,38,43}),
+            new Preset("Половин тон надолу", new int[]{27,32,37,42})};
         if (mode.equals("ukulele")) return new Preset[]{
             new Preset("Стандарт GCEA", new int[]{67,60,64,69}),
-            new Preset("D настройка", new int[]{69,62,66,71})};
+            new Preset("D настройка", new int[]{69,62,66,71}),
+            new Preset("Баритон DGBE", new int[]{50,55,59,64})};
+        if (mode.equals("violin")) return new Preset[]{
+            new Preset("Стандарт GDAE", new int[]{55,62,69,76})};
+        if (mode.equals("mandolin")) return new Preset[]{
+            new Preset("Стандарт GDAE", new int[]{55,62,69,76}),
+            new Preset("Open G", new int[]{55,62,67,74})};
         if (mode.equals("chromatic")) return new Preset[]{new Preset("Всички ноти", new int[0])};
         return new Preset[]{
             new Preset("Стандарт", new int[]{40,45,50,55,59,64}),
@@ -90,7 +113,12 @@ public class MainActivity extends Activity {
             new Preset("Половин тон надолу", new int[]{39,44,49,54,58,63}),
             new Preset("DADGAD", new int[]{38,45,50,55,57,62}),
             new Preset("Open G", new int[]{38,43,50,55,59,62}),
-            new Preset("Open D", new int[]{38,45,50,54,57,62})};
+            new Preset("Open D", new int[]{38,45,50,54,57,62}),
+            new Preset("Open E", new int[]{40,47,52,56,59,64}),
+            new Preset("Open A", new int[]{40,45,52,57,61,64}),
+            new Preset("Drop C", new int[]{36,43,48,53,57,62}),
+            new Preset("Цял тон надолу", new int[]{38,43,48,53,57,62}),
+            new Preset("7 струни", new int[]{35,40,45,50,55,59,64})};
     }
 
     // chords: name, frets low->high (-1 mute)
@@ -148,35 +176,46 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle s) {
         super.onCreate(s);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(BG);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(10), dp(14), dp(16));
-        scroll.addView(root);
-        root.setOnApplyWindowInsetsListener((v, in) -> {
-            v.setPadding(dp(14), in.getInsets(WindowInsets.Type.systemBars()).top + dp(8),
-                    dp(14), in.getInsets(WindowInsets.Type.systemBars()).bottom + dp(14));
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(BG);
+        shell.setOnApplyWindowInsetsListener((v, in) -> {
+            v.setPadding(0, in.getInsets(WindowInsets.Type.systemBars()).top,
+                    0, in.getInsets(WindowInsets.Type.systemBars()).bottom);
             return in;
         });
-        setContentView(scroll);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12), dp(6), dp(12), dp(12));
+        scroll.addView(root);
+        shell.addView(scroll);
+        setContentView(shell);
 
-        root.addView(tv("🎸 Китарен тунер", 26, TXT));
-        root.addView(tv("Офлайн · без реклами · без акаунт", 13, MUT));
-        status = tv("Готово", 14, MUT); root.addView(status);
-        err = tv("", 14, RED); root.addView(err);
-
-        LinearLayout tabs = row(); root.addView(tabs);
-        String[] tabNames = {"🎯 Тунер", "🥁 Метроном", "🎼 Акорди"};
-        for (int i = 0; i < 3; i++) {
-            final int idx = i;
-            Button b = btn(tabNames[i], v -> showTab(idx));
-            tabBtns.add(b); tabs.addView(b);
-        }
+        status = tv("Готово", 13, MUT); root.addView(status);
+        err = tv("", 13, RED); root.addView(err);
 
         buildTuner(root);
         buildMetro(root);
         buildChords(root);
+        buildExercises(root);
+        buildSettings(root);
+
+        LinearLayout tabs = row();
+        tabs.setBackgroundColor(0xFF0E1830);
+        tabs.setPadding(dp(4), dp(4), dp(4), dp(6));
+        shell.addView(tabs);
+        String[] tabNames = {"🥁\nМетроном", "🎼\nАкорди", "🎯\nТунер", "🎮\nИгри", "⚙\nНастройки"};
+        int[] tabOrder = {1, 2, 0, 3, 4};
+        for (int i = 0; i < tabNames.length; i++) {
+            final int idx = tabOrder[i];
+            Button b = btn(tabNames[i], v -> showTab(idx));
+            b.setTextSize(12);
+            b.setMinHeight(dp(60)); b.setMinimumHeight(dp(60));
+            b.getLayoutParams().height = dp(60);
+            tabBtns.add(b); tabs.addView(b);
+        }
         showTab(0);
         applyPreset();
         updateChord();
@@ -193,57 +232,80 @@ public class MainActivity extends Activity {
         tunerSec.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         metroSec.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
         chordSec.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
-        for (int i = 0; i < tabBtns.size(); i++) styleToggle(tabBtns.get(i), i == idx);
+        exSec.setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+        setSec.setVisibility(idx == 4 ? View.VISIBLE : View.GONE);
+        int[] tabOrder = {1, 2, 0, 3, 4};
+        for (int i = 0; i < tabBtns.size() && i < tabOrder.length; i++) {
+            boolean on = tabOrder[i] == idx;
+            tabBtns.get(i).setBackgroundColor(on ? 0xFF65A30D : 0xFF0E1830);
+            tabBtns.get(i).setTextColor(on ? Color.WHITE : MUT);
+        }
     }
 
-    // ---------- Tuner UI ----------
+    // ---------- Tuner UI (visual layout drawn in own code) ----------
     void buildTuner(LinearLayout root) {
         tunerSec = new LinearLayout(this);
         tunerSec.setOrientation(LinearLayout.VERTICAL);
         root.addView(tunerSec);
 
+        // top: tuning name + AUTO toggle
+        LinearLayout top = row(); tunerSec.addView(top);
+        tuningBtn = btn("Стандартна ▾", v -> {
+            Preset[] ps = presetsFor(mode);
+            presetIdx = (presetIdx + 1) % ps.length;
+            selectedString = -1; autoMode = true; useCustom = false;
+            applyPreset();
+            setStatus("Настройка: " + ps[presetIdx].name);
+        });
+        tuningBtn.setTextSize(17);
+        top.addView(tuningBtn);
+        autoBtn = btn("AUTO ●", v -> {
+            autoMode = !autoMode;
+            if (autoMode) selectedString = -1;
+            refreshAuto(); refreshStringBtns(autoMode ? activeString : selectedString);
+            setStatus(autoMode ? "AUTO: струната се хваща сама" : "Ръчен режим: избери струна отстрани");
+        });
+        autoBtn.setTextSize(16);
+        top.addView(autoBtn);
+
         LinearLayout modes = row(); tunerSec.addView(modes);
-        String[][] md = {{"Китара","guitar"},{"Бас","bass"},{"Укулеле","ukulele"},{"Хроматичен","chromatic"}};
+        String[][] md = {{"Китара","guitar"},{"Бас","bass"},{"Укулеле","ukulele"},{"Цигулка","violin"},{"Мандолина","mandolin"},{"Хром.","chromatic"}};
         for (String[] m : md) {
-            Button b = btn(m[0], v -> { mode = m[1]; presetIdx = 0; selectedString = -1; applyPreset(); });
+            Button b = btn(m[0], v -> { mode = m[1]; presetIdx = 0; selectedString = -1; autoMode = true; useCustom = false; applyPreset(); });
+            b.setTextSize(13);
             modeBtns.add(b); modes.addView(b);
         }
         presetRow = row(); tunerSec.addView(presetRow);
 
-        noteBig = tv("—", 72, TXT); tunerSec.addView(noteBig);
-        centsTxt = tv("Изсвири струна", 20, MUT); tunerSec.addView(centsTxt);
-        meter = new MeterView();
-        meter.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(110)));
-        tunerSec.addView(meter);
-        hzTxt = tv("", 16, MUT); tunerSec.addView(hzTxt);
-        targetTxt = tv("", 15, ACC); tunerSec.addView(targetTxt);
+        // pitch graph with cents bubble
+        graph = new PitchGraphView();
+        graph.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(215)));
+        tunerSec.addView(graph);
+        centsTxt = tv("Изсвири струна", 17, MUT); tunerSec.addView(centsTxt);
+        hzTxt = tv("", 14, MUT); tunerSec.addView(hzTxt);
+        targetTxt = tv("", 13, ACC); tunerSec.addView(targetTxt);
+        noteBig = tv("—", 1, BG); noteBig.setVisibility(View.GONE); tunerSec.addView(noteBig);
 
-        stringRow = row(); tunerSec.addView(stringRow);
-        tunerSec.addView(tv("Цъкни струна за референтен тон. Без избор се хваща най-близката.", 12, MUT));
+        // headstock with side string buttons
+        headRow = row(); tunerSec.addView(headRow);
+        leftCol = new LinearLayout(this); leftCol.setOrientation(LinearLayout.VERTICAL);
+        leftCol.setLayoutParams(new LinearLayout.LayoutParams(dp(72), -2));
+        headRow.addView(leftCol);
+        headstock = new HeadstockView();
+        headstock.setLayoutParams(new LinearLayout.LayoutParams(0, dp(330), 1));
+        headRow.addView(headstock);
+        rightCol = new LinearLayout(this); rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setLayoutParams(new LinearLayout.LayoutParams(dp(72), -2));
+        headRow.addView(rightCol);
+        tunerSec.addView(tv("Цъкни струна отстрани за референтен тон. AUTO хваща най-близката.", 12, MUT));
+        refreshAuto();
+    }
 
-        LinearLayout a4row = row(); tunerSec.addView(a4row);
-        a4row.addView(btn("A4 −", v -> { a4 = Math.max(430, a4 - 1); updateA4(); }));
-        a4Txt = tv("A4 = 440 Hz", 16, TXT);
-        a4Txt.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1));
-        a4Txt.setGravity(Gravity.CENTER);
-        a4row.addView(a4Txt);
-        a4row.addView(btn("A4 +", v -> { a4 = Math.min(450, a4 + 1); updateA4(); }));
-
-        LinearLayout ctl = row(); tunerSec.addView(ctl);
-        Button micBtn = btn("⏸ Пауза на микрофона", v -> {
-            if (recording) { stopMic(); ((Button) v).setText("▶ Старт на микрофона"); }
-            else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                startMic(); ((Button) v).setText("⏸ Пауза на микрофона");
-            } else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7);
-        });
-        ctl.addView(micBtn);
-        Button hapBtn = btn("Вибрация: ВКЛ", v -> {
-            hapticOn = !hapticOn;
-            ((Button) v).setText("Вибрация: " + (hapticOn ? "ВКЛ" : "ИЗКЛ"));
-        });
-        ctl.addView(hapBtn);
-        Button autoBtn = btn("Авто струна", v -> { selectedString = -1; refreshStringBtns(-1); setStatus("Автоматичен избор на струна"); });
-        ctl.addView(autoBtn);
+    void refreshAuto() {
+        if (autoBtn == null) return;
+        autoBtn.setText(autoMode ? "AUTO ●" : "AUTO ○");
+        autoBtn.setBackgroundColor(autoMode ? 0xFF65A30D : CARD);
+        autoBtn.setTextColor(autoMode ? Color.WHITE : MUT);
     }
 
     void updateA4() { a4Txt.setText(String.format(Locale.US, "A4 = %.0f Hz", a4)); }
@@ -251,33 +313,197 @@ public class MainActivity extends Activity {
     void applyPreset() {
         Preset[] ps = presetsFor(mode);
         if (presetIdx >= ps.length) presetIdx = 0;
-        strings = ps[presetIdx].midi;
-        String[] md = {"guitar","bass","ukulele","chromatic"};
+        strings = useCustom ? customMidi.clone() : ps[presetIdx].midi;
+        String[] md = {"guitar","bass","ukulele","violin","mandolin","chromatic"};
         for (int i = 0; i < modeBtns.size(); i++) styleToggle(modeBtns.get(i), md[i].equals(mode));
         presetRow.removeAllViews(); presetBtns.clear();
         for (int i = 0; i < ps.length; i++) {
             final int idx = i;
-            Button b = btn(ps[i].name, v -> { presetIdx = idx; selectedString = -1; applyPreset(); });
+            Button b = btn(ps[i].name, v -> { presetIdx = idx; selectedString = -1; useCustom = false; applyPreset(); });
             styleToggle(b, i == presetIdx);
             presetBtns.add(b); presetRow.addView(b);
         }
-        stringRow.removeAllViews(); stringBtns.clear();
-        for (int i = 0; i < strings.length; i++) {
-            final int idx = i;
-            Button b = btn(Pitch.noteName(strings[i]), v -> {
-                selectedString = idx;
-                refreshStringBtns(idx);
-                playTone(Pitch.hzOfMidi(strings[idx], a4));
-                setStatus("Референтен тон " + Pitch.noteName(strings[idx]));
-            });
-            stringBtns.add(b); stringRow.addView(b);
+        // side string buttons around the headstock (own layout)
+        leftCol.removeAllViews(); rightCol.removeAllViews(); stringBtns.clear();
+        for (int i = 0; i < strings.length; i++) stringBtns.add(null);
+        int[][] layout = Pitch.sideLayout(strings.length);
+        for (int side = 0; side < 2; side++) {
+            LinearLayout col = side == 0 ? leftCol : rightCol;
+            for (int idx : layout[side]) {
+                Button b = btn(Pitch.noteName(strings[idx]).replaceAll("[0-9]", ""), v -> {
+                    autoMode = false; selectedString = idx; activeString = idx;
+                    refreshAuto(); refreshStringBtns(idx);
+                    headstock.active = idx; headstock.invalidate();
+                    playTone(Pitch.hzOfMidi(strings[idx], a4));
+                    setStatus("Ръчно: струна " + Pitch.noteName(strings[idx]) + " · референтен тон");
+                });
+                b.setTextSize(20);
+                b.setMinHeight(dp(64)); b.setMinimumHeight(dp(64));
+                b.getLayoutParams().height = dp(64);
+                b.getLayoutParams().width = -1;
+                stringBtns.set(idx, b);
+                col.addView(b);
+                View spacer = new View(this);
+                spacer.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(28)));
+                col.addView(spacer);
+            }
         }
+        headRow.setVisibility(strings.length == 0 ? View.GONE : View.VISIBLE);
+        headstock.strings = strings;
+        headstock.leftHanded = leftHanded;
+        headstock.active = -1;
+        headstock.invalidate();
+        activeString = -1;
+        trace.clear();
+        graph.cents = 0; graph.active = false; graph.note = "—"; graph.trace = trace; graph.invalidate();
+        if (tuningBtn != null) tuningBtn.setText((useCustom ? "Своя настройка" : ps[presetIdx].name) + " ▾");
+        refreshAuto();
         if (strings.length == 0) targetTxt.setText("Хроматичен режим — всяка нота");
-        else targetTxt.setText("Настройка: " + ps[presetIdx].name);
+        else targetTxt.setText("Настройка: " + (useCustom ? "Своя" : ps[presetIdx].name) + (leftHanded ? " · лява ръка" : ""));
     }
 
     void refreshStringBtns(int active) {
-        for (int i = 0; i < stringBtns.size(); i++) styleToggle(stringBtns.get(i), i == active);
+        for (int i = 0; i < stringBtns.size(); i++) {
+            Button b = stringBtns.get(i);
+            if (b == null) continue;
+            boolean on = i == active;
+            b.setBackgroundColor(on ? Color.WHITE : CARD);
+            b.setTextColor(on ? 0xFF111827 : TXT);
+        }
+    }
+
+
+    // ---------- Exercises / games (own, free) ----------
+    void buildExercises(LinearLayout root) {
+        exSec = new LinearLayout(this);
+        exSec.setOrientation(LinearLayout.VERTICAL);
+        root.addView(exSec);
+        exSec.addView(tv("🎮 Упражнения за слух", 24, TXT));
+        exSec.addView(tv("Чуй акорда и познай кой е. Всичко е безплатно, без акаунт.", 13, MUT));
+        exTxt = tv("Натисни „Нов въпрос“", 20, ACC); exSec.addView(exTxt);
+        scoreTxt = tv("Резултат: 0 / 0", 16, MUT); exSec.addView(scoreTxt);
+        LinearLayout r = row(); exSec.addView(r);
+        r.addView(btn("▶ Нов въпрос", v -> newEarQuestion()));
+        r.addView(btn("🔁 Чуй пак", v -> {
+            if (exAnswer >= 0) playChord(CHORD_FRETS[exAnswer]);
+            else setError("Първо натисни „Нов въпрос“.");
+        }));
+        String[] roots = {"A","B","C","D","E","F","G"};
+        for (int i = 0; i < roots.length; i++) {
+            LinearLayout rowv = row(); exSec.addView(rowv);
+            for (int k = 0; k < 3; k++) {
+                final int idx = i * 3 + k;
+                rowv.addView(btn(CHORD_NAMES[idx], v -> answerEar(idx)));
+            }
+        }
+        exSec.addView(tv("🎸 Треньор за смяна на акорди", 20, TXT));
+        exSec.addView(tv("Акордът се сменя на всеки 4 секунди — свири го, преди да се смени.", 13, MUT));
+        trainerTxt = tv("—", 64, GREEN); exSec.addView(trainerTxt);
+        LinearLayout tr = row(); exSec.addView(tr);
+        tr.addView(btn("▶ Старт треньор", v -> {
+            trainerOn = !trainerOn;
+            ((Button) v).setText(trainerOn ? "⏸ Стоп треньор" : "▶ Старт треньор");
+            if (trainerOn) ui.post(trainerTick);
+        }));
+        tr.addView(btn("♪ Чуй акорда", v -> {
+            String t = trainerTxt.getText().toString();
+            for (int i = 0; i < CHORD_NAMES.length; i++)
+                if (CHORD_NAMES[i].equals(t)) { playChord(CHORD_FRETS[i]); return; }
+            setError("Първо пусни треньора.");
+        }));
+    }
+    final Runnable trainerTick = new Runnable() {
+        @Override public void run() {
+            if (!trainerOn) return;
+            trainerTxt.setText(CHORD_NAMES[rnd.nextInt(CHORD_NAMES.length)]);
+            ui.postDelayed(this, 4000);
+        }
+    };
+    void newEarQuestion() {
+        exAnswer = rnd.nextInt(CHORD_NAMES.length);
+        exTxt.setText("Кой акорд чу?");
+        playChord(CHORD_FRETS[exAnswer]);
+    }
+    void answerEar(int idx) {
+        if (exAnswer < 0) { setError("Първо натисни „Нов въпрос“."); return; }
+        exTotal++;
+        if (idx == exAnswer) { exScore++; exTxt.setText("✓ Браво! Беше " + CHORD_NAMES[exAnswer]); }
+        else exTxt.setText("✕ Не — беше " + CHORD_NAMES[exAnswer] + ", ти каза " + CHORD_NAMES[idx]);
+        scoreTxt.setText("Резултат: " + exScore + " / " + exTotal);
+        exAnswer = -1;
+    }
+
+    // ---------- Settings ----------
+    void buildSettings(LinearLayout root) {
+        setSec = new LinearLayout(this);
+        setSec.setOrientation(LinearLayout.VERTICAL);
+        root.addView(setSec);
+        setSec.addView(tv("⚙ Настройки", 24, TXT));
+        setSec.addView(tv("Всичко е безплатно и отключено. Без реклами, без акаунт, офлайн.", 13, MUT));
+
+        LinearLayout a4row = row(); setSec.addView(a4row);
+        a4row.addView(btn("A4 −", v -> { a4 = Math.max(430, a4 - 1); updateA4(); }));
+        a4Txt = tv("A4 = 440 Hz", 16, TXT);
+        a4Txt.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1));
+        a4Txt.setGravity(Gravity.CENTER);
+        a4row.addView(a4Txt);
+        a4row.addView(btn("A4 +", v -> { a4 = Math.min(450, a4 + 1); updateA4(); }));
+
+        LinearLayout ctl = row(); setSec.addView(ctl);
+        micBtn = btn("⏸ Пауза на микрофона", v -> {
+            if (recording) { stopMic(); ((Button) v).setText("▶ Старт на микрофона"); }
+            else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                startMic(); ((Button) v).setText("⏸ Пауза на микрофона");
+            } else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7);
+        });
+        ctl.addView(micBtn);
+        hapBtn = btn("Вибрация: ВКЛ", v -> {
+            hapticOn = !hapticOn;
+            ((Button) v).setText("Вибрация: " + (hapticOn ? "ВКЛ" : "ИЗКЛ"));
+        });
+        ctl.addView(hapBtn);
+
+        LinearLayout lh = row(); setSec.addView(lh);
+        lh.addView(btn("✋ Лява ръка: ИЗКЛ", v -> {
+            leftHanded = !leftHanded;
+            ((Button) v).setText("✋ Лява ръка: " + (leftHanded ? "ВКЛ" : "ИЗКЛ"));
+            // flip side columns around headstock
+            headRow.removeAllViews();
+            if (leftHanded) { headRow.addView(rightCol); headRow.addView(headstock); headRow.addView(leftCol); }
+            else { headRow.addView(leftCol); headRow.addView(headstock); headRow.addView(rightCol); }
+            applyPreset();
+            setStatus(leftHanded ? "Режим за лява ръка" : "Режим за дясна ръка");
+        }));
+        lh.addView(btn("🎯 Към тунера", v -> showTab(0)));
+
+        setSec.addView(tv("✎ Своя настройка (6 струни)", 18, TXT));
+        setSec.addView(tv("Промени всяка струна с −/+ полутон и приложи. Безплатно, както всичко тук.", 13, MUT));
+        customTxt = tv("", 16, ACC); setSec.addView(customTxt);
+        for (int i = 0; i < 6; i++) {
+            final int idx = i;
+            LinearLayout r = row(); setSec.addView(r);
+            r.addView(btn("Струна " + (6 - i) + " −", v -> { customMidi[idx]--; drawCustom(); }));
+            r.addView(btn("Струна " + (6 - i) + " +", v -> { customMidi[idx]++; drawCustom(); }));
+        }
+        LinearLayout cr = row(); setSec.addView(cr);
+        cr.addView(btn("✓ Приложи своята настройка", v -> {
+            mode = "guitar"; useCustom = true; selectedString = -1; autoMode = true;
+            applyPreset(); showTab(0);
+            setStatus("Своя настройка е приложена");
+        }));
+        cr.addView(btn("⟲ Стандартна", v -> {
+            customMidi = new int[]{40,45,50,55,59,64}; drawCustom();
+        }));
+        drawCustom();
+        setSec.addView(tv("Език: български · Версия 1.1 · GPL-3.0 отворен код", 13, MUT));
+    }
+    void drawCustom() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < customMidi.length; i++) {
+            if (i > 0) sb.append(" · ");
+            sb.append(Pitch.noteName(customMidi[i]));
+        }
+        if (customTxt != null) customTxt.setText(sb.toString());
     }
 
     // ---------- Metronome UI ----------
@@ -616,7 +842,9 @@ public class MainActivity extends Activity {
             centsTxt.setText("Изсвири струна");
             centsTxt.setTextColor(MUT);
             hzTxt.setText("");
-            meter.cents = 0; meter.active = false; meter.invalidate();
+            graph.cents = 0; graph.active = false; graph.note = "—"; trace.clear(); graph.invalidate();
+            headstock.active = -1; headstock.invalidate();
+            activeString = -1;
             refreshStringBtns(selectedString);
             inTuneLatched = false;
             lastPitchAt = 0;
@@ -653,8 +881,16 @@ public class MainActivity extends Activity {
         centsTxt.setText(String.format(Locale.US, "%+.0f цента · %s", cents, dir));
         centsTxt.setTextColor(inTune ? GREEN : (Math.abs(cents) <= 15 ? AMBER : RED));
         hzTxt.setText(String.format(Locale.US, "%.1f Hz (цел %.1f Hz)", hz, targetHz));
-        meter.cents = Math.max(-50, Math.min(50, cents));
-        meter.active = true; meter.inTune = inTune; meter.invalidate();
+        graph.cents = Pitch.clampCents(cents);
+        graph.active = true;
+        graph.note = targetName.replaceAll("[0-9]", "");
+        trace.addLast(Pitch.clampCents(cents));
+        while (trace.size() > 60) trace.removeFirst();
+        graph.trace = trace;
+        graph.invalidate();
+        this.activeString = activeString;
+        headstock.active = activeString;
+        headstock.invalidate();
         refreshStringBtns(activeString);
         if (inTune && hapticOn && !inTuneLatched) {
             noteBig.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
@@ -673,35 +909,177 @@ public class MainActivity extends Activity {
     }
 
     // ---------- Views ----------
-    class MeterView extends View {
-        double cents = 0; boolean active = false, inTune = false;
+    /** Pitch graph: grid, flat/sharp sides, trace, cents bubble. Own drawing. */
+    class PitchGraphView extends View {
+        double cents = 0; boolean active = false; String note = "—";
+        ArrayDeque<Double> trace = new ArrayDeque<>();
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        MeterView() { super(MainActivity.this); }
+        PitchGraphView() { super(MainActivity.this); }
+        int bubbleColor() {
+            switch (Pitch.bubbleState(cents, active)) {
+                case 1: return 0xFF84CC16;
+                case 2: return AMBER;
+                case 3: return RED;
+                default: return MUT;
+            }
+        }
         @Override protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
-            float cx = w / 2f, cy = h * 0.92f, r = Math.min(w * 0.44f, h * 1.55f);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(3));
-            for (int v = -50; v <= 50; v += 10) {
-                double ang = Math.toRadians(-90 + v * 1.1);
-                float x1 = cx + (float) (Math.cos(ang) * (r - dp(v == 0 ? 26 : 16)));
-                float y1 = cy + (float) (Math.sin(ang) * (r - dp(v == 0 ? 26 : 16)));
-                float x2 = cx + (float) (Math.cos(ang) * r);
-                float y2 = cy + (float) (Math.sin(ang) * r);
-                p.setColor(v == 0 ? GREEN : MUT);
-                c.drawLine(x1, y1, x2, y2, p);
+            float left = dp(18), right = w - dp(18), top = dp(46), bottom = h - dp(34);
+            float cx = w / 2f;
+            // panel
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF0E1830);
+            c.drawRoundRect(new RectF(0, 0, w, h), dp(14), dp(14), p);
+            // grid
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(0xFF24365E);
+            for (int i = 0; i <= 10; i++) {
+                float x = left + (right - left) * i / 10f;
+                c.drawLine(x, top, x, bottom, p);
             }
-            p.setStyle(Paint.Style.FILL); p.setTextSize(dp(13)); p.setColor(MUT);
-            p.setTextAlign(Paint.Align.CENTER);
-            c.drawText("-50", cx - r * 0.82f, cy - r * 0.42f, p);
-            c.drawText("0", cx, cy - r - dp(4), p);
-            c.drawText("+50", cx + r * 0.82f, cy - r * 0.42f, p);
-            double ang = Math.toRadians(-90 + cents * 1.1);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(5));
-            p.setColor(!active ? MUT : (inTune ? GREEN : AMBER));
-            c.drawLine(cx, cy, cx + (float) (Math.cos(ang) * (r - dp(8))),
-                    cy + (float) (Math.sin(ang) * (r - dp(8))), p);
-            p.setStyle(Paint.Style.FILL);
-            c.drawCircle(cx, cy, dp(9), p);
+            for (int i = 0; i <= 4; i++) {
+                float y = top + (bottom - top) * i / 4f;
+                c.drawLine(left, y, right, y, p);
+            }
+            // green side bars
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF84CC16);
+            c.drawRect(left - dp(8), top + dp(18), left - dp(2), bottom - dp(18), p);
+            c.drawRect(right + dp(2), top + dp(18), right + dp(8), bottom - dp(18), p);
+            // flat / sharp
+            p.setColor(MUT); p.setTextSize(dp(20)); p.setTextAlign(Paint.Align.CENTER);
+            c.drawText("♭", left + dp(16), bottom - dp(8), p);
+            c.drawText("♯", right - dp(16), bottom - dp(8), p);
+            // center line
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(0xFFF87171);
+            c.drawLine(cx, top, cx, bottom, p);
+            // trace
+            if (trace.size() > 1) {
+                p.setStrokeWidth(dp(3)); p.setColor(0xFFFDE68A);
+                Path path = new Path();
+                int i = 0;
+                for (double v : trace) {
+                    float x = cx + (float) (v / 50.0) * (right - cx);
+                    float y = bottom - (bottom - top) * i / Math.max(1, trace.size() - 1);
+                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                    i++;
+                }
+                c.drawPath(path, p);
+            }
+            // bubble
+            float bx = cx + (float) (Pitch.clampCents(cents) / 50.0) * (right - cx) * 0.82f;
+            float by = dp(34), br = dp(27);
+            p.setStyle(Paint.Style.FILL); p.setColor(bubbleColor());
+            c.drawCircle(bx, by, br, p);
+            Path tail = new Path();
+            tail.moveTo(bx - dp(8), by + br - dp(4));
+            tail.lineTo(bx + dp(8), by + br - dp(4));
+            tail.lineTo(bx, by + br + dp(14));
+            tail.close();
+            c.drawPath(tail, p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(3)); p.setColor(Color.WHITE);
+            c.drawCircle(bx, by, br, p);
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF111827);
+            p.setTextSize(dp(19)); p.setFakeBoldText(true);
+            String label = active ? String.format(Locale.US, "%+.0f", cents) : "—";
+            c.drawText(label, bx, by + dp(7), p);
+            p.setFakeBoldText(false);
+            // note under bubble
+            p.setColor(active ? TXT : MUT); p.setTextSize(dp(26)); p.setFakeBoldText(true);
+            c.drawText(note, cx, h - dp(6), p);
+            p.setFakeBoldText(false);
+        }
+    }
+
+    /** Guitar headstock drawn in code: wood shape, pegs, strings, active pin. */
+    class HeadstockView extends View {
+        int[] strings = new int[0];
+        int active = -1;
+        boolean leftHanded = false;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        HeadstockView() { super(MainActivity.this); }
+        @Override protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (strings.length == 0) return;
+            float cx = w / 2f;
+            float topY = dp(18), nutY = h - dp(58);
+            float headW = Math.min(w * 0.72f, dp(190));
+            // headstock wood shape (own stylised drawing)
+            Path head = new Path();
+            head.moveTo(cx - headW * 0.34f, nutY);
+            head.lineTo(cx - headW * 0.5f, topY + dp(46));
+            head.quadTo(cx - headW * 0.5f, topY, cx, topY);
+            head.quadTo(cx + headW * 0.5f, topY, cx + headW * 0.5f, topY + dp(46));
+            head.lineTo(cx + headW * 0.34f, nutY);
+            head.close();
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF8B4A2B);
+            c.drawPath(head, p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(0xFF5C2E17);
+            c.drawPath(head, p);
+            // wood grain
+            p.setStrokeWidth(1); p.setColor(0xFF6E3A20);
+            for (int i = -2; i <= 2; i++)
+                c.drawLine(cx + i * dp(18), topY + dp(16), cx + i * dp(13), nutY - dp(8), p);
+            // fretboard below nut
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF2A1A12);
+            c.drawRect(cx - headW * 0.34f, nutY, cx + headW * 0.34f, h, p);
+            p.setColor(0xFFF5EFE6);
+            c.drawRect(cx - headW * 0.36f, nutY - dp(4), cx + headW * 0.36f, nutY + dp(3), p);
+
+            int n = strings.length;
+            int[][] layout = Pitch.sideLayout(n);
+            // peg positions: left column top->bottom, right column top->bottom
+            float[] pegX = new float[n], pegY = new float[n];
+            float[] nutX = new float[n];
+            for (int i = 0; i < n; i++)
+                nutX[i] = cx - headW * 0.28f + headW * 0.56f * (n == 1 ? 0.5f : (float) i / (n - 1));
+            if (leftHanded) for (int i = 0; i < n; i++) nutX[i] = 2 * cx - nutX[i];
+            for (int side = 0; side < 2; side++) {
+                int[] col = layout[side];
+                for (int r = 0; r < col.length; r++) {
+                    int idx = col[r];
+                    float x = cx + (side == 0 ? -1 : 1) * headW * 0.30f;
+                    if (leftHanded) x = 2 * cx - x;
+                    pegX[idx] = x;
+                    pegY[idx] = topY + dp(52) + r * ((nutY - topY - dp(90)) / Math.max(1, col.length - 1 == 0 ? 1 : col.length - 1));
+                    if (col.length == 1) pegY[idx] = (topY + nutY) / 2f;
+                }
+            }
+            // strings peg -> nut -> bottom
+            for (int i = 0; i < n; i++) {
+                boolean on = i == active;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(on ? dp(4) : dp(2));
+                p.setColor(on ? 0xFF84CC16 : 0xFFD8DEE9);
+                c.drawLine(pegX[i], pegY[i], nutX[i], nutY, p);
+                c.drawLine(nutX[i], nutY, nutX[i], h, p);
+            }
+            // pegs
+            for (int i = 0; i < n; i++) {
+                boolean on = i == active;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(on ? 0xFF84CC16 : 0xFFC7CEDA);
+                c.drawCircle(pegX[i], pegY[i], dp(on ? 13 : 11), p);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(0xFF5B6472);
+                c.drawCircle(pegX[i], pegY[i], dp(on ? 13 : 11), p);
+                p.setStyle(Paint.Style.FILL); p.setColor(0xFF374151);
+                c.drawCircle(pegX[i], pegY[i], dp(4), p);
+            }
+            // active note pin at nut
+            if (active >= 0 && active < n) {
+                float px = nutX[active], py = nutY + dp(26);
+                p.setStyle(Paint.Style.FILL); p.setColor(0xFF84CC16);
+                c.drawCircle(px, py, dp(17), p);
+                Path tail = new Path();
+                tail.moveTo(px - dp(7), py - dp(12));
+                tail.lineTo(px + dp(7), py - dp(12));
+                tail.lineTo(px, py - dp(26));
+                tail.close(); c.drawPath(tail, p);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(Color.WHITE);
+                c.drawCircle(px, py, dp(17), p);
+                p.setStyle(Paint.Style.FILL); p.setColor(0xFF111827);
+                p.setTextSize(dp(16)); p.setTextAlign(Paint.Align.CENTER); p.setFakeBoldText(true);
+                c.drawText(Pitch.noteName(strings[active]).replaceAll("[0-9]", ""), px, py + dp(6), p);
+                p.setFakeBoldText(false);
+            }
         }
     }
 
